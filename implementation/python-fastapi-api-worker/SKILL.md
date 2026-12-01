@@ -58,6 +58,13 @@ configuration -> composition root -> application factory -> ASGI application
 
 Подробный вариант: [фабрика приложения](references/application_factory.md).
 
+В проектах с отдельным пакетом сборки размещать API composition в
+`composition/api.py`, контекст и `get_runtime_context` в
+`presentation/api/runtime.py`. Объявить `RuntimeContext` как
+`Annotated[APIRuntimeContext, Depends(get_runtime_context)]` для узких
+dependencies. Lifespan получает готовый контекст и интерфейс его ресурсов
+или типизированную фабрику контекста из composition.
+
 ## Entrypoint API-процесса
 
 В новом сервисе использовать структуру этого репозитория:
@@ -122,9 +129,18 @@ configuration -> composition root -> application factory -> ASGI application
 - Не запускать бесконечные background loops внутри API lifespan.
 
 Хранить в `app.state` один неизменяемый типизированный runtime context. Контекст
-содержит application entry points, readiness state и только разрешённые
-shared-ресурсы через абстрактные контракты. Не помещать туда Unit of Work,
-request-scoped объекты или общий settings.
+содержит готовые application-операции, типизированные фабрики операций,
+readiness state и разрешённые общие ресурсы через абстрактные контракты.
+
+- В composition root собрать операции, безопасные для конкурентных вызовов.
+  Операция с фабрикой UoW может жить в контексте, если состояние UoW создаётся
+  заново в каждом вызове.
+- Для операции с ресурсом на запрос передать в контекст типизированную фабрику.
+  Она связывает operation и адаптеры с ресурсом на время запроса. Активные
+  соединения и экземпляры UoW принадлежат запросу.
+- Опубликовать контекст после успешного startup и удалить при завершении
+  lifespan. Предоставить один типизированный accessor для FastAPI dependencies.
+  Общие settings передавать через минимальные параметры, нужные компоненту.
 
 Подробности: [lifespan и контекст](references/lifespan_and_context.md).
 
@@ -256,7 +272,9 @@ scheme, host или client IP из недоверенных заголовков
 
 - Фабрика приложения отделена от runner-а и не выполняет I/O.
 - Зависимости поступают из composition root и не нарушают инверсию.
-- Runtime context типизирован и создаётся только в lifespan.
+- Lifespan публикует типизированный runtime context и удаляет при остановке.
+- Общие операции допускают конкурентный вызов. Ресурсы на запрос выдаются
+  через фабрики и освобождаются в границах запроса.
 - Частичный startup и shutdown безопасно освобождают ресурсы.
 - Middleware и их порядок соответствуют требованиям.
 - Ошибки преобразуются безопасно и логируются один раз.

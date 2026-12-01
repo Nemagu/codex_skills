@@ -88,17 +88,20 @@ Transport-модель не должна знать application-классы. М
 Endpoint:
 
 - получает уже разобранные transport-данные и типизированную caller identity;
-- получает конкретный application entry point через `Depends` или router factory;
+- получает конкретную application-операцию через типизированный `Depends`;
 - вызывает entry point один раз;
 - не содержит общего `try/except` и не логирует перед `raise`;
 - не читает runtime context, headers или settings вручную, если для этого есть
   dependency;
 - завершает application-операцию до успешного ответа.
 
-Не передавать endpoint-у общий service locator. Создавать узкие типизированные
-dependencies по операциям или возможностям. Stateless application handler можно
-разделять между запросами; request-scoped экземпляр создавать только по
-требованию.
+Определять отдельную типизированную dependency для каждой операции или
+узкой возможности. Провайдер извлекает операцию из runtime context или вызывает
+собранную фабрику с ресурсом запроса. Обработчик работает с прикладной операцией;
+пул, соединение, UoW, репозитории и другие адаптеры привязываются при сборке API.
+Фабрика роутера может принимать dependency callable и регистрировать его
+через `Depends`. Проверять, что операцию можно подменить через
+`app.dependency_overrides` без открытия её внешних ресурсов.
 
 Подробности: [endpoint и зависимости](references/endpoint_and_dependencies.md).
 

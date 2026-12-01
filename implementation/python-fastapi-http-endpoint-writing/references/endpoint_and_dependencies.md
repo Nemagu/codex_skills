@@ -50,6 +50,26 @@ CreateProjectOperation = Annotated[
 
 Endpoint не получает весь runtime context и не ищет операцию по строковому ключу.
 
+Если операция зависит от ресурса запроса, использовать фабрику из runtime
+context. Для ресурса, которым владеет эта dependency, сохранять его до
+завершения вызова:
+
+```python
+from collections.abc import AsyncIterator
+
+
+async def get_update_project_entry_point(
+    context: Annotated[APIRuntimeContext, Depends(get_runtime_context)],
+) -> AsyncIterator[UpdateProjectUseCase]:
+    async with context.entry_points.open_update_project() as operation:
+        yield operation
+```
+
+Эндпоинт зависит от той же формы `Annotated[Operation, Depends(provider)]`
+для общей и для request-scoped операции. В HTTP-тестах подменять именно
+`provider` через `app.dependency_overrides` и проверять переданный вход и
+сформированный ответ.
+
 ## Обработчик
 
 ```python

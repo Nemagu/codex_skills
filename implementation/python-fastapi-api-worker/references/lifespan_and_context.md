@@ -5,6 +5,7 @@
 - [Контракты](#контракты)
 - [Сборка ресурсов](#сборка-ресурсов)
 - [Интеграция с FastAPI](#интеграция-с-fastapi)
+- [Область жизни application-операций](#область-жизни-application-операций)
 - [Готовность](#готовность)
 - [Завершение](#завершение)
 
@@ -87,7 +88,10 @@ def create_lifespan(
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         async with context_factory() as context:
             app.state.runtime_context = context
-            yield
+            try:
+                yield
+            finally:
+                del app.state.runtime_context
 
     return lifespan
 
@@ -102,6 +106,19 @@ def get_runtime_context(request: Request) -> APIRuntimeContext:
 Если ASGI app обёрнута внешней middleware, request всё равно должен получать
 state внутреннего FastAPI-приложения. Не копировать context в глобальную
 переменную.
+
+## Область жизни application-операций
+
+Конкурентно безопасную операцию собирает composition root. Если она открывает
+свой UoW при каждом вызове, в контексте хранится готовая операция и она
+переиспользуется между запросами.
+
+Если операция принимает уже открытый ресурс, composition root передаёт
+типизированную фабрику, возвращающую async context manager операции. Фабрика
+арендует ресурс, создаёт операцию и освобождает ресурс при выходе. Сам контекст
+переиспользует фабрику. Провайдер HTTP-запроса входит в её контекст
+и выдаёт операцию через `yield`. Провайдер может также получить ресурс
+через отдельную типизированную dependency с `yield` и передать его фабрике.
 
 ## Готовность
 
