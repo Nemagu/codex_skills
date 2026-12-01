@@ -115,6 +115,21 @@ if (Test-Path -LiteralPath $AgentsPath) {
 соответствующую команду создания ссылок. Если новый скил или изменённые глобальные
 инструкции не появились в Codex автоматически, перезапустить Codex.
 
+### Подключение только скила метрик на Linux
+
+Общие скрипты установки уже включают скил метрик. Если остальные ссылки
+установлены, создать только ссылку на него:
+
+```bash
+metrics_skill="$HOME/.codex/skill-library/implementation/python-service-metrics-writing"
+skills_dir="${CODEX_HOME:-$HOME/.codex}/skills"
+link_path="$skills_dir/python-service-metrics-writing"
+mkdir -p "$skills_dir"
+if [ ! -e "$link_path" ] && [ ! -L "$link_path" ]; then
+  ln -s "$metrics_skill" "$link_path"
+fi
+```
+
 ## Добавление скила
 
 Создавать новый скил сразу в подходящей группе:
@@ -137,6 +152,7 @@ review/<skill-name>/
 - реализация domain-, application-, infrastructure- и presentation-компонентов;
 - Postgres, FastAPI, NATS, фоновые процессы и конфигурация;
 - pytest, GitLab CI, logging и документация репозитория;
+- [реализация метрик Python-сервисов](implementation/python-service-metrics-writing/SKILL.md);
 - проверка реализации по скилам и документации;
 - проверка полноты и непротиворечивости документации.
 
