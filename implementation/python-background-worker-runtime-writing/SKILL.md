@@ -1,6 +1,6 @@
 ---
 name: python-background-worker-runtime-writing
-description: "Используй при реализации или правке общего runtime фоновых процессов на Python: lifecycle ресурсов и его логирование, asyncio.TaskGroup, fail-fast задач, stop event, heartbeat, readiness, обработка SIGTERM/SIGINT, graceful shutdown и коды завершения. Не применять для расписания конкретной операции, NATS, HTTP, application/domain-логики и технологических адаптеров."
+description: "Используй при реализации или правке общего runtime фоновых процессов на Python: lifecycle ресурсов и его логирование, asyncio.TaskGroup, fail-fast задач, stop event, heartbeat, readiness, HTTP healthcheck, обработка SIGTERM/SIGINT, graceful shutdown и коды завершения. Не применять для расписания конкретной операции, NATS, прикладных HTTP API, application/domain-логики и технологических адаптеров."
 ---
 
 # Runtime фонового процесса на Python
@@ -40,6 +40,7 @@ description: "Используй при реализации или правке
 presentation/background/
 ├── runtime.py
 ├── signals.py
+├── monitoring.py
 ├── <operation_name>.py
 └── <technology>/<process_name>.py
 entrypoints/<process_name>.py
@@ -47,8 +48,9 @@ entrypoints/<process_name>.py
 
 - `runtime.py`: `BackgroundRuntime`, `BackgroundRunner`, `RuntimeOptions`,
   `WorkerTaskSpec`, `TaskStoppedError`, `ShutdownTimeoutError`.
-- `signals.py`: `FileHeartbeat`, `FileReadiness`, `FileHealthcheck` и
-  `ReadinessState` для HTTP-процесса, когда соответствующие сигналы требуются.
+- `signals.py`: состояние heartbeat и readiness в памяти, когда они требуются.
+- `monitoring.py`: HTTP-слушатель healthcheck, если у процесса ещё нет
+  подходящего слушателя.
 - `<technology>/<process_name>.py`: `<ProcessName>Process`, immutable
   `<ProcessName>Context`, публичный `build_runtime()` и `resources()`.
 - `<operation_name>.py`: `<OperationName>Task` с публичным `run()`.
@@ -110,23 +112,37 @@ entrypoints/<process_name>.py
   `TaskGroup` только когда это задано требованиями.
 - Progress heartbeat обновляет владеющая рабочим циклом задача; runtime лишь
   передаёт ей технический порт через готовый контекст.
-- Записывай heartbeat через порт; runtime и задача не должны знать, файл это,
-  метрика или другой механизм.
+- Передавай задаче интерфейс обновления heartbeat. Храни состояние в памяти
+  экземпляра процесса и измеряй его возраст монотонным временем.
 - Запускай heartbeat только после готовности ресурсов.
 - Остановка или ошибка обязательной задачи прекращает принадлежащий процессу
   heartbeat вместе со всем runtime.
 - Readiness отделяй от heartbeat. Если готовность зависит от последовательности
   исходов рабочей итерации, её обновляет владеющая итерацией задача через
   технический порт по согласованной политике.
-- Для headless worker-а без HTTP использовать стандартные файловые сигналы:
-  heartbeat с timestamp и отдельный readiness marker. Readiness probe считать
-  успешной только при наличии marker-а и свежем heartbeat.
-- Создавать readiness marker только после подготовки обязательных ресурсов;
-  удалять до startup, при снятии готовности и в `finally` shutdown.
-- Предоставлять import-safe `entrypoints/healthcheck.py`, который загружает config,
-  проверяет `liveness` или `readiness` и возвращает код `0` либо `1`.
-- Не проверять из probe PostgreSQL/NATS напрямую: это не подтверждает движение
-  рабочей задачи и создаёт отдельную нагрузку на зависимости.
+
+## HTTP healthcheck
+
+- По умолчанию предоставляй один маршрут `GET /health` для liveness. Возвращай
+  `200 OK`, если процесс работоспособен, и `503 Service Unavailable`, если
+  сигнал ещё не установлен, устарел или нарушено другое условие liveness.
+- Проверяй состояние процесса в памяти. Учитывай возраст активной работы,
+  если этого требует профиль. Порог свежести и связь с тайм-аутами бери из
+  требований процесса. Readiness обновляй независимо и публикуй отдельно,
+  только если это предусмотрено контрактом.
+- Переиспользуй служебный HTTP-слушатель, если он уже есть. Отдельный
+  слушатель открывай и закрывай через lifecycle ресурсов процесса. Передавай
+  адрес и порт из `http_server` по соглашениям сервиса. Ошибка открытия
+  слушателя должна завершать startup.
+- Если слушатель обслуживает метрики, выделяй им отдельный путь. HTTP-обработчик
+  healthcheck читает снимок состояния быстро, без сетевых обращений к
+  PostgreSQL, NATS и другим зависимостям. При вызове из другого потока обеспечь
+  безопасное чтение состояния.
+- В конфигурации запуска контейнера проверяй HTTP-ответ. Например, при порте
+  `11999` в Users используется `curl --fail http://127.0.0.1:11999/health`.
+  Адрес и порт команды должны соответствовать конфигурации слушателя.
+- При миграции с файловых сигналов обнови deployment probe на HTTP и удали
+  старые маркеры, настройки путей и CLI после перевода потребителей проверки.
 
 ## Логирование
 
@@ -155,7 +171,7 @@ entrypoints/<process_name>.py
 - параллельный lifecycle независимых долгоживущих задач с собственными циклами;
 - `AsyncExitStack` и runtime-контекст;
 - task specifications;
-- heartbeat-порт и readiness;
+- heartbeat-порт, readiness и HTTP healthcheck процесса;
 - runner, сигналы, shutdown timeout и exit codes;
 - тесты перечисленного поведения.
 
@@ -165,7 +181,7 @@ entrypoints/<process_name>.py
 - NATS, PostgreSQL и другие технологические клиенты;
 - payload, сообщения, ACK/NAK/TERM;
 - application- и domain-логика;
-- outbox, Unit of Work, HTTP и миграции.
+- outbox, Unit of Work, прикладные HTTP API и миграции.
 
 ## Проверка результата
 
@@ -178,7 +194,8 @@ entrypoints/<process_name>.py
 - Периодический и progress heartbeat не смешаны; выбранный режим соответствует
   требованиям.
 - Readiness не выводится из heartbeat и изменяется только согласованным владельцем.
-- Файловая readiness наблюдаема снаружи и невозможна при устаревшем heartbeat.
+- HTTP healthcheck возвращает 503 до первого сигнала и при его устаревании,
+  возвращает 200 при рабочем состоянии и освобождает порт при shutdown.
 - Интервалы прерываются остановкой.
 - Lifecycle-события и общий process context соответствуют logging-профилю, а
   task-события не дублируются runtime-ом.

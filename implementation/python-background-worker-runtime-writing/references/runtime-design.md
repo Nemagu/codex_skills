@@ -47,7 +47,8 @@ composition root называть `<ProcessName>Process`, его контекс�
 | Shutdown timeout | Процесс завершён с ненулевым кодом |
 | Ошибка периодического heartbeat | Runtime завершается fail-fast |
 | Progress heartbeat | Обновляется владеющей циклом задачей после заданных исходов |
-| Headless readiness | Marker существует только при свежем heartbeat и готовых ресурсах |
+| HTTP liveness | `GET /health` читает состояние в памяти, отдаёт 200 или 503 |
+| Readiness | Владелец обновляет состояние по правилам готовности процесса |
 | Ожидание интервала | Stop event прерывает ожидание |
 
 Runtime не перебирает task specifications на каждой итерации и не синхронизирует
